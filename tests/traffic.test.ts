@@ -29,13 +29,24 @@ function encounterBoundary(car: Parameters<typeof positionAt>[0], offset: number
     return (low + high) / 2;
 }
 
+test('one distance has three independent lane slots', () => {
+    const planned = planTraffic(42, bodies, () => [], 4, 4)(0);
+    const first = [0, 1, 2].map(slot => planned.get(slot));
+    assert.deepEqual(first.map(car => car?.lane), [-1, 0, 1]);
+    assert.equal(new Set(first.map(car => car?.start)).size, 1);
+    assert.equal(new Set(first.map(car => car?.launch)).size, 1);
+    assert.equal(new Set(first.map(car => car?.jitter)).size, 3);
+});
+
 test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 km', () => {
     const models = new Set<string>();
     const speeds = new Set<number>();
     const lanes = new Set<number>();
+    const destinations = new Set<string>();
     let fasterFollowers = 0;
     let carsStartingOnRoute = 0;
     let clearDuringLaneChange = 0;
+    let reachedLaneLimit = false;
     for (let seed = 0; seed < 1_000; seed++) {
         const width = seed % 2 ? 12 : 10;
         const route = safeRoute(seed);
@@ -43,16 +54,33 @@ test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 k
         const plan = planTraffic(seed, bodies, route, width / 3, maxWidth / 3);
         const segments = route(0, 10_000);
         assert.equal(segments[0].lane, 0);
+        const straight = segments.filter(segment => segment.lane === segment.nextLane);
+        let runCount = 1;
+        let runDistance = straight[0].to - straight[0].from;
+        for (let i = 1; i < straight.length; i++) {
+            destinations.add(straight[i - 1].lane + ':' + straight[i].lane);
+            const length = straight[i].to - straight[i].from;
+            if (straight[i - 1].lane === straight[i].lane) {
+                runCount++;
+                runDistance += length;
+            } else {
+                runCount = 1;
+                runDistance = length;
+            }
+            assert.ok(runCount <= 2);
+            assert.ok(runDistance <= 35 + 1e-9);
+            reachedLaneLimit ||= runCount === 2 && Math.abs(runDistance - 35) < 1e-9;
+        }
         for (const [i, segment] of segments.entries()) {
             const startX = safeAcross(segment, segment.from, width / 3);
             const endX = safeAcross(segment, segment.to, width / 3);
             assert.ok(Math.max(Math.abs(startX), Math.abs(endX)) <= craftLimit(width));
             const length = segment.to - segment.from;
             if (segment.lane === segment.nextLane) {
-                assert.ok(length >= 5 - 1e-9 && length <= 50 + 1e-9);
+                assert.ok(length >= 5 - 1e-9 && length <= 25 + 1e-9);
             } else {
                 assert.equal(Math.abs(segment.nextLane - segment.lane), 1);
-                assert.ok(Math.abs(length - 1.5 * (2 * CRAFT_BODY.halfLength)) < 1e-9);
+                assert.ok(Math.abs(length - 0.5 * (2 * CRAFT_BODY.halfLength)) < 1e-9);
             }
             if (i > 0) {
                 assert.equal(segments[i - 1].nextLane, segment.lane);
@@ -61,10 +89,12 @@ test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 k
         }
         const trailing = new Map<number, { car: Parameters<typeof positionAt>[0]; retire: number }>();
         let lastSlot = -1;
+        let lastStart = 0;
         for (let time = 0; time <= timeAt(10_000); time++) {
             for (const [slot, car] of plan(time)) {
                 if (slot <= lastSlot) continue;
                 lastSlot = slot;
+                lastStart = car.start;
                 assert.ok(car.speed >= 15 && car.speed <= 25);
                 models.add(car.body.key);
                 speeds.add(car.speed);
@@ -102,11 +132,13 @@ test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 k
                 trailing.set(car.lane, { car, retire });
             }
         }
-        assert.ok(lastSlot > 1_900, 'traffic must continue through the 5 m slots');
+        assert.ok(lastStart > 9_500, 'traffic must continue throughout the run');
     }
     assert.equal(models.size, bodies.length);
     assert.equal(speeds.size, 11);
     assert.equal(lanes.size, 3);
+    assert.equal(destinations.size, 9);
+    assert.ok(reachedLaneLimit, 'two sections can share the full 35 m budget');
     assert.ok(fasterFollowers > 0, 'a faster follower is allowed when there is enough room');
     assert.ok(carsStartingOnRoute > 0, 'NPCs can spawn on the route and leave it before the encounter');
     assert.ok(clearDuringLaneChange > 0, 'a lane change does not reserve the full width of both lanes');

@@ -72,14 +72,9 @@ type Fragment = {
 };
 type Parts = ReturnType<typeof game.modelFiles.spawn>['parts'];
 type InstancePool = ReturnType<typeof makeInstancePool>;
-// A prop's lamp, carried by the piece: its spot in route space, then moved with the
-// piece each frame the way its parts are.
 type PlacedLight = {
     obj: ReturnType<typeof game.lights.add>;
-    x: number;
-    z: number;
-    y: number;
-    yaw: number;
+    spec: PropLight;
 };
 type Piece = {
     parts: Parts;
@@ -382,7 +377,7 @@ function dress(fragment: Fragment, pool: InstancePool, route: NightRoute): void 
             const burn = glow.find(piece => name.includes(piece.part));
             if (burn) part.tint = burn.color;
         }
-        // Allocate lamps once and update their route-space pose on each placement.
+        // Allocate lamps once and keep their offsets relative to the model.
         if (!item.lights)
             item.lights = (lights ?? []).map(light => ({
                 obj: game.lights.add({
@@ -394,23 +389,15 @@ function dress(fragment: Fragment, pool: InstancePool, route: NightRoute): void 
                     innerCone: light.innerCone,
                     pitch: light.pitch,
                 }),
-                x: 0,
-                z: 0,
-                y: 0,
-                yaw: 0,
+                spec: light,
             }));
-        const cos = Math.cos(yaw), sin = Math.sin(yaw);
         for (const [index, placed] of item.lights.entries()) {
             const light = lights?.[index];
             if (!light) {
                 placed.obj.light3d.on = 0;
                 continue;
             }
-            const [ox, oy, oz] = light.offset;
-            placed.x = x + ox * cos - oz * sin;
-            placed.z = z + ox * sin + oz * cos;
-            placed.y = centre + oy;
-            placed.yaw = yaw + (light.dir ?? 0) * DEGREES;
+            placed.spec = light;
             placed.obj.light3d.on = 1;
         }
         fragment.pieces.push(item);
@@ -682,6 +669,31 @@ export function buildNightCity(route: NightRoute, drawTraffic?: TrafficView) {
     let retired = 0;
     let previousDistance = -Infinity;
 
+    const { lerp, signedAngle } = game.maths;
+    game.frame('night-prop-lights', alpha => {
+        // The lighting pack reads current coordinates. Use the same render pose
+        // as the model so a close lamp cannot cross its cabinet between steps.
+        for (const fragment of fragments) {
+            for (const piece of fragment.pieces) {
+                if (!piece.lights?.length) continue;
+                const anchor = piece.parts[0];
+                const prev = anchor.prev;
+                const x = lerp(prev.x, anchor.x, alpha);
+                const y = lerp(prev.y, anchor.y, alpha);
+                const z = lerp(prev.z, anchor.z, alpha);
+                const yaw = prev.rot + signedAngle(prev.rot, anchor.rot) * alpha;
+                const cos = Math.cos(yaw), sin = Math.sin(yaw);
+                for (const { obj, spec } of piece.lights) {
+                    const [ox, oy, oz] = spec.offset;
+                    obj.x = x + ox * cos - oz * sin;
+                    obj.y = y + oy;
+                    obj.z = z + ox * sin + oz * cos;
+                    obj.light3d.dir = yaw + (spec.dir ?? 0) * DEGREES;
+                }
+            }
+        }
+    });
+
     function retire(fragment: Fragment): void {
         for (const piece of fragment.pieces) pool.release(piece);
         freeSlots.push(fragment.slot);
@@ -759,15 +771,6 @@ export function buildNightCity(route: NightRoute, drawTraffic?: TrafficView) {
                     }
                     if (piece.fresh) obj.snap();
                     objects++;
-                }
-                for (const light of piece.lights ?? []) {
-                    const lx = light.x - here.x, lz = light.z - here.z;
-                    light.obj.x = lx * here.cos + lz * here.sin;
-                    light.obj.z = -lx * here.sin + lz * here.cos;
-                    light.obj.y = light.y;
-                    // Use the same route-to-scene rotation for the spot's direction as for the prop.
-                    light.obj.light3d.dir = light.yaw - here.heading;
-                    if (piece.fresh) light.obj.snap();
                 }
                 piece.fresh = false;
             }

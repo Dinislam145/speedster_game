@@ -47,7 +47,6 @@ export type Glow = {
     strength: number;
 };
 
-const POST_SPILL: PropSpill = { color: '#ff4fa8', width: 3, length: 0.85, alpha: 0.48 };
 const POST_GLOW: Glow[] = [{ part: 'diffuser', color: '#ff6cba', strength: 2.6 }];
 
 // The curb strip throws its light across the road, not into the ground.
@@ -125,7 +124,7 @@ export const LANTERNS = 'market-lantern-string';
 export const LANTERN_HEIGHT = 8.8;
 export const GARAGE_PROPS = ['vending-machine', 'parked-scooter'] as const;
 export const POST: Placement = {
-    model: 'illuminated-bollard', depth: 2.37, spill: POST_SPILL, glow: POST_GLOW,
+    model: 'illuminated-bollard', depth: 2.37, glow: POST_GLOW,
 };
 // The alley between two frontages is dressed in depth bands, so the lot behind the
 // sidewalk never reads as bare ground.
