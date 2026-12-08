@@ -77,6 +77,12 @@ const RAMEN_GLOW: Glow[] = [
     { part: 'paper_lamps', color: '#ff9a3d', strength: 2.4 },
     { part: 'bowl_sign', color: '#ffcf55', strength: 1.6 },
 ];
+const TAKEAWAY_BAR_LIGHTS: PropLight[] = [
+    { color: '#ff65b6', radius: 8, intensity: 24, offset: [0, 0.77, 0.39] },
+    { color: '#ff4fa8', radius: 4.5, intensity: 10, offset: [-0.48, 0.77, 0.39] },
+    { color: '#ff4fa8', radius: 4.5, intensity: 10, offset: [0.48, 0.77, 0.39] },
+];
+const TAKEAWAY_BAR_GLOW: Glow[] = [{ part: 'counter_lamps', color: '#ff90cc', strength: 2.4 }];
 const MINIMART_LIGHTS: PropLight[] = [
     { color: '#fff1cf', radius: 9, intensity: 32, offset: [0, -0.15, 0.5] },
 ];
@@ -98,6 +104,7 @@ const MODEL_GLOW: Record<string, Glow[]> = {
         { part: 'paper_lamps', color: '#ff9a3d', strength: 2.4 },
         { part: 'bowl_sign', color: '#ffcf55', strength: 1.6 },
     ],
+    'takeaway-bar-facade': TAKEAWAY_BAR_GLOW,
     'minimart-facade': [
         { part: 'glazing', color: '#fff3d6', strength: 1.8 },
         { part: 'sign_24h', color: '#fff3d6', strength: 1.5 },
@@ -145,7 +152,7 @@ const GROUPS = {
         { model: 'menu-board', along: 2.05, depth: 1.28, turn: 0.23 },
     ],
     bar: [
-        { model: 'takeaway-bar-facade', depth: 0.28 },
+        { model: 'takeaway-bar-facade', depth: 0.28, lights: TAKEAWAY_BAR_LIGHTS, glow: TAKEAWAY_BAR_GLOW },
         { model: 'menu-board', along: 1.46, depth: 1.06, turn: -0.18 },
     ],
     market: [

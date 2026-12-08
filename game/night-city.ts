@@ -46,6 +46,17 @@ const GAP_GROUND_Y = -0.02;
 const PROP_LIGHT_GAIN = 1;
 // How many local lights reach the renderer per frame, nearest first.
 const LIGHT_BUDGET = 160;
+const ROAD_STREETLIGHT = {
+    firstDistance: 12,
+    spacing: 22,
+    side: -1,
+    setbackFromCurb: 0.72,
+    fixtureColor: '#49545f',
+    light: {
+        color: '#ffffff', radius: 25, intensity: 470,
+        pitch: 58, cone: 46, innerCone: 23, offset: [0, LANTERN_HEIGHT - CURB, 1.9],
+    } satisfies PropLight,
+};
 const NIGHT_ROWS = [{ offset: 0, scale: 1 }, { offset: 23, scale: 1 }, { offset: 44, scale: 1.25 }];
 const BACKGROUND_BUILDING_SIDE = 1;
 const ROAD_TINT = { retail: '#35363d', residential: '#31343d', industrial: '#30343a' };
@@ -147,6 +158,35 @@ function defineSignBox(): void {
         verts[i + 6] = 0.5 + nz * x - nx * z;
     }
     game.world3d.defineMesh('night-sign-box', verts);
+}
+
+function defineRoadStreetlight(): void {
+    const primitive = game.world3d.meshVerts(game.world3d.mesh('box'));
+    if (!primitive) throw new Error('The streetlight box mesh is missing');
+    const box = primitive;
+    const [, height, reach] = ROAD_STREETLIGHT.light.offset;
+    // The local +z axis points from the sidewalk toward the road.
+    type Box = [x: number, y: number, z: number, width: number, height: number, depth: number];
+    function defineBoxes(name: string, boxes: Box[]): void {
+        const vertices = new Float32Array(box.length * boxes.length);
+        for (const [index, [x, y, z, width, tall, length]] of boxes.entries()) {
+            const start = index * box.length;
+            vertices.set(box, start);
+            for (let i = start; i < start + box.length; i += 8) {
+                vertices[i] = vertices[i] * width + x;
+                vertices[i + 1] = vertices[i + 1] * tall + y;
+                vertices[i + 2] = vertices[i + 2] * length + z;
+            }
+        }
+        game.world3d.defineMesh(name, vertices);
+    }
+    defineBoxes('night-road-streetlight-fixture', [
+        [0, (height + 0.25) / 2, 0, 0.18, height + 0.25, 0.18],
+        [0, 0.26, 0, 0.32, 0.52, 0.32],
+        [0, height + 0.21, reach / 2, 0.14, 0.12, reach],
+        [0, height + 0.15, reach, 0.56, 0.24, 0.84],
+    ]);
+    defineBoxes('night-road-streetlight-lens', [[0, height + 0.03, reach, 0.44, 0.06, 0.69]]);
 }
 
 // A slatted fence panel that closes an alley off, built in metres: it spans the
@@ -419,6 +459,25 @@ function dress(fragment: Fragment, pool: InstancePool, route: NightRoute): void 
         const across = side * (at.width / 2 + WALK - depth);
         return { x: at.x + at.cos * across, z: at.z + at.sin * across, heading: at.heading };
     }
+    const { firstDistance, spacing, side, setbackFromCurb, fixtureColor, light } = ROAD_STREETLIGHT;
+    // Keep the cadence along the route, including across streamed fragment boundaries.
+    for (let index = Math.max(0, Math.ceil((start - firstDistance) / spacing));
+        firstDistance + index * spacing < end; index++) {
+        const distance = firstDistance + index * spacing;
+        const at = sidewalk(distance, side, WALK - setbackFromCurb);
+        const piece = pool.take('road-streetlight', id => [
+            game.spawn({ id, mesh: 'night-road-streetlight-fixture', y: CURB, color: fixtureColor, emissive: 0.25 }),
+            game.spawn({ id: id + '-lens', mesh: 'night-road-streetlight-lens', y: CURB, color: light.color, unlit: true }),
+        ]);
+        const lamps = piece.lights ??= [{
+            obj: game.lights.add({ id: piece.parts[0].id + '-lamp', ...light, tags: ['light', 'road-light'] }),
+            spec: light,
+        }];
+        lamps[0].obj.light3d.on = 1;
+        Object.assign(piece, { x: at.x, z: at.z, yaw: at.heading + side * Math.PI / 2, fresh: true });
+        for (const part of piece.parts) part.visible = true;
+        fragment.pieces.push(piece);
+    }
     function parkAnchor(lot: ReturnType<typeof frontageLot>, side: number, direction: number,
         setback = PARK_LANTERN_SETBACK) {
         const at = lot.origin;
@@ -643,6 +702,7 @@ export function buildNightCity(route: NightRoute, drawTraffic?: TrafficView) {
     // Sample opaque paint for caps and undersides, and reserve the patterned UVs for vertical panels.
     defineCladBox('night-crossing-shell', 'front', 2 / 64, 53 / 64);
     defineSignBox();
+    defineRoadStreetlight();
     // Street lamps double the number of local lights: keep headroom for the shop neon too.
     game.lights.max = LIGHT_BUDGET;
     game.background.picture('night-sky', 'stretch');
