@@ -4,6 +4,10 @@ import { LANES, LANE_WIDTH, safeAcross, type Lane, type safeRoute } from './safe
 
 const MIN_SPEED = 15;
 const MAX_SPEED = 25;
+const CRUISE_FOR_FULL_TRAFFIC_SPEED = 30;
+// Keep the craft faster than every NPC even when tuning a low cruise speed.
+export const TRAFFIC_SPEED_SCALE = Math.min(1, CRUISE / CRUISE_FOR_FULL_TRAFFIC_SPEED);
+const MAX_TRAFFIC_SPEED = MAX_SPEED * TRAFFIC_SPEED_SCALE;
 const SLOT_LENGTH = 1;
 const SLOT_MARGIN = 1;
 const OCCUPANCY = 1;
@@ -77,8 +81,8 @@ export function planTraffic(seed: number, bodies: readonly TrafficBody[],
 
         // Invert the fastest possible trajectory to discard slots that cannot be on screen.
         const from = distanceAt(time) - RETIRE_DISTANCE;
-        const fraction = MAX_SPEED / CRUISE;
-        const earliest = (from - time * MAX_SPEED - SPAWN_LEAD * fraction) / (1 - fraction);
+        const fraction = MAX_TRAFFIC_SPEED / CRUISE;
+        const earliest = (from - time * MAX_TRAFFIC_SPEED - SPAWN_LEAD * fraction) / (1 - fraction);
         const firstRow = Math.floor(Math.max(0, earliest - START_CLEARANCE) / SLOT_LENGTH);
         const firstSlot = firstRow * LANES.length;
         for (const slot of planned.keys()) {
@@ -114,12 +118,13 @@ export function planTraffic(seed: number, bodies: readonly TrafficBody[],
                     if (timeLeft > 0) {
                         const spareGap = start - positionAt(follower, launch) - gap;
                         if (spareGap < 0) continue;
-                        lowerSpeed = Math.max(MIN_SPEED, Math.ceil(follower.speed - spareGap / timeLeft));
+                        const minimumSpeed = (follower.speed - spareGap / timeLeft) / TRAFFIC_SPEED_SCALE;
+                        lowerSpeed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.ceil(minimumSpeed)));
                     }
                 }
                 const car = {
                     body, launch, start, lane,
-                    speed: lowerSpeed + Math.floor(sample(6) * (MAX_SPEED - lowerSpeed + 1)),
+                    speed: TRAFFIC_SPEED_SCALE * (lowerSpeed + Math.floor(sample(6) * (MAX_SPEED - lowerSpeed + 1))),
                     jitter: (2 * sample(5) - 1) * LANE_JITTER,
                 };
                 const encounter = encounterAt(car);

@@ -1,7 +1,7 @@
 import { ROAD_WIDTH } from './route.js';
 
-export const ROLLING_SPEED = 20;
-export const CRUISE = 70;
+export const CRUISE = 50;
+export const ROLLING_SPEED = Math.min(20, CRUISE);
 export const ACCEL_TIME = 2;
 const ACCELERATION = (CRUISE - ROLLING_SPEED) / ACCEL_TIME;
 const RAMP_DISTANCE = (ROLLING_SPEED + CRUISE) * ACCEL_TIME / 2;
@@ -28,6 +28,7 @@ export function timeAt(distance: number): number {
 // Solve for the time at which the craft gains this much distance on a constant-speed target.
 export function timeToClose(targetSpeed: number, distance: number): number {
     const relativeSpeed = ROLLING_SPEED - targetSpeed;
+    if (ACCELERATION === 0) return distance / relativeSpeed;
     const rampGain = RAMP_DISTANCE - targetSpeed * ACCEL_TIME;
     return distance <= rampGain
         ? (Math.sqrt(relativeSpeed ** 2 + 2 * ACCELERATION * distance) - relativeSpeed) / ACCELERATION

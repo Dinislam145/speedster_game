@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import colliders from '../game/assets/npc_cars/colliders.json';
-import { ACCEL_TIME, CRAFT_BODY, CRAFT_LIMIT, CRUISE, distanceAt, timeAt } from '../game/drive-profile.js';
+import { ACCEL_TIME, CRAFT_BODY, CRAFT_LIMIT, CRUISE, ROLLING_SPEED, distanceAt, speedAt, timeAt } from '../game/drive-profile.js';
 import { craftHitbox, touchesCraft } from '../game/hitbox.js';
 import { ROAD_WIDTH } from '../game/route.js';
 import { LANE_WIDTH, safeAcross, safeRoute } from '../game/safe-route.js';
-import { planTraffic, positionAt, RETIRE_DISTANCE, trafficAcross } from '../game/traffic-plan.js';
+import { planTraffic, positionAt, RETIRE_DISTANCE, TRAFFIC_SPEED_SCALE, trafficAcross } from '../game/traffic-plan.js';
 
 const bodies = Object.entries(colliders).map(([key, { size, offset }]) => {
     const file = readFileSync(new URL('../game/assets/npc_cars/' + key + '.glb', import.meta.url));
@@ -23,6 +23,9 @@ const bodies = Object.entries(colliders).map(([key, { size, offset }]) => {
 function encounterBoundary(car: Parameters<typeof positionAt>[0], offset: number): number {
     let low = car.launch;
     let high = low + 20;
+    while (distanceAt(high) < positionAt(car, high) + offset) {
+        high = low + 2 * (high - low);
+    }
     for (let step = 0; step < 40; step++) {
         const time = (low + high) / 2;
         if (distanceAt(time) < positionAt(car, time) + offset) low = time;
@@ -59,14 +62,28 @@ test('one distance has three independent lane slots', () => {
     assert.equal(new Set(first.map(car => car?.jitter)).size, 3);
 });
 
-test('the 15 m road places NPCs and the safe route in the same 5 m lanes', () => {
-    assert.equal(ROAD_WIDTH, 15);
-    assert.equal(LANE_WIDTH, 5);
-    assert.ok(Math.abs(CRAFT_LIMIT - 5.9) < 1e-9);
-    assert.equal(trafficAcross({ lane: -1, jitter: 0 }), -5);
-    assert.equal(trafficAcross({ lane: 1, jitter: 0 }), 5);
-    assert.equal(safeAcross({ from: 0, to: 10, lane: -1, nextLane: -1 }, 5), -5);
-    assert.equal(safeAcross({ from: 0, to: 10, lane: 1, nextLane: 1 }, 5), 5);
+test('NPCs and the safe route use the same thirds of the configured road width', () => {
+    const laneWidth = ROAD_WIDTH / 3;
+    assert.equal(trafficAcross({ lane: -1, jitter: 0 }), -laneWidth);
+    assert.equal(trafficAcross({ lane: 1, jitter: 0 }), laneWidth);
+    assert.equal(safeAcross({ from: 0, to: 10, lane: -1, nextLane: -1 }, 5), -laneWidth);
+    assert.equal(safeAcross({ from: 0, to: 10, lane: 1, nextLane: 1 }, 5), laneWidth);
+});
+
+test('the configured drive starts at rolling speed and keeps a finite timeline', () => {
+    assert.equal(speedAt(0), ROLLING_SPEED);
+    assert.ok(ROLLING_SPEED <= CRUISE);
+    assert.equal(speedAt(ACCEL_TIME), CRUISE);
+    for (const time of [0, ACCEL_TIME / 2, ACCEL_TIME, ACCEL_TIME + 1]) {
+        assert.ok(Math.abs(timeAt(distanceAt(time)) - time) < 1e-9);
+    }
+});
+
+test('the safe route ignores non-finite requests', () => {
+    const route = safeRoute(42);
+    assert.deepEqual(route(0, Infinity), []);
+    assert.deepEqual(route(NaN, 20), []);
+    assert.deepEqual(route(0, 20), safeRoute(42)(0, 20));
 });
 
 test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 km', () => {
@@ -119,12 +136,13 @@ test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 k
         const trailing = new Map<number, { car: Parameters<typeof positionAt>[0]; retire: number }>();
         let lastSlot = -1;
         let lastStart = 0;
-        for (let time = 0; time <= timeAt(10_000); time++) {
+        for (let time = 0; time <= timeAt(10_000); time += 1 / TRAFFIC_SPEED_SCALE) {
             for (const [slot, car] of plan(time)) {
                 if (slot <= lastSlot) continue;
                 lastSlot = slot;
                 lastStart = car.start;
-                assert.ok(car.speed >= 15 && car.speed <= 25);
+                assert.ok(car.speed >= 15 * TRAFFIC_SPEED_SCALE && car.speed <= 25 * TRAFFIC_SPEED_SCALE);
+                assert.ok(car.speed < CRUISE);
                 models.add(car.body.key);
                 speeds.add(car.speed);
                 lanes.add(car.lane);

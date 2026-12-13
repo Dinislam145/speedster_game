@@ -24,6 +24,7 @@ export function safeRoute(seed: number) {
     let distanceInLane = 0;
 
     return (from: number, to: number): SafeSegment[] => {
+        if (!Number.isFinite(from) || !Number.isFinite(to)) return [];
         while (distance <= to) {
             const hash = routeHash(seed ^ Math.imul(++runIndex, 0x7feb352d));
             const maxRun = Math.min(MAX_RUN, MAX_DISTANCE_PER_LANE - distanceInLane);

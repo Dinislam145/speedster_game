@@ -10,7 +10,7 @@ const MODELS = [
     'amber_box_van', 'crimson_service_van', 'graphite_crossover', 'lagoon_fastback',
     'midnight_sport', 'saffron_pickup', 'turquoise_pickup', 'violet_sedan',
 ] as const;
-const NPC_HITBOX = { halfWidth: 1, halfLength: 2 };
+const NPC_HITBOX = { halfWidth: 0.9, halfLength: 1.8 };
 const HOVER_CLEARANCE = 0.30;
 const SHADOW_Y = 0.017;
 const PATH_MESH = 'traffic-safe-route';

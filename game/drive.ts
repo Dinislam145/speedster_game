@@ -14,6 +14,10 @@ import {
     type NightRoute,
 } from './route.js';
 
+const DEBUG_TOP_DOWN_CAMERA = false;
+const TOP_DOWN_CAMERA_DISTANCE = 34;
+// Keep the view matrix stable when the camera is almost parallel to world up.
+const TOP_DOWN_CAMERA_PITCH = Math.PI / 2 - 0.0001;
 const CAMERA_DISTANCE = 20.5,
     CAMERA_PITCH = 0.215,
     CAMERA_LAG = 10;
@@ -133,9 +137,10 @@ export function openRoad(rollingStart: boolean) {
     });
     game.rig.pan = false;
     game.rig.drag = false;
-    game.rig.pitch = CAMERA_PITCH;
+    if (DEBUG_TOP_DOWN_CAMERA) game.rig.maxPitch = TOP_DOWN_CAMERA_PITCH;
+    game.rig.pitch = DEBUG_TOP_DOWN_CAMERA ? TOP_DOWN_CAMERA_PITCH : CAMERA_PITCH;
     game.rig.yaw = Math.PI;
-    game.rig.distance = CAMERA_DISTANCE;
+    game.rig.distance = DEBUG_TOP_DOWN_CAMERA ? TOP_DOWN_CAMERA_DISTANCE : CAMERA_DISTANCE;
     game.rig.focus(0, 1, -CAMERA_LOOK_AHEAD);
     const traffic = buildTraffic(trafficSeed, () => run);
     const drawNight = buildNightCity(route, traffic.draw);
@@ -155,7 +160,7 @@ export function openRoad(rollingStart: boolean) {
         const ahead = route.sampleRoad(run.roadDistance + CAMERA_LOOK_AHEAD);
         run.section = here.sectionId;
         run.angle = (route.sectionFor(run.roadDistance).road.angle * 180) / Math.PI;
-        game.rig.yaw = Math.PI + ahead.heading - here.heading;
+        game.rig.yaw = DEBUG_TOP_DOWN_CAMERA ? Math.PI : Math.PI + ahead.heading - here.heading;
         const hitbox = craftHitbox(run.x);
         const checkContact = run.started && collisionsEnabled;
         // Steering precedes forward travel. Check its sweep against the last tick's traffic.
@@ -168,7 +173,7 @@ export function openRoad(rollingStart: boolean) {
         cameraX += (desired - cameraX) * (1 - Math.exp(-CAMERA_LAG * dt));
         // Keep the ship visible even when a pointer crosses the screen in one tick.
         cameraX = Math.max(run.x - 1.45, Math.min(run.x + 1.45, cameraX));
-        game.rig.focus(cameraX, 1, -CAMERA_LOOK_AHEAD);
+        game.rig.focus(DEBUG_TOP_DOWN_CAMERA ? 0 : cameraX, 1, -CAMERA_LOOK_AHEAD);
         Object.assign(run, drawNight(run.roadDistance, run.time));
         run.generated = route.created;
         vehicle(run.x, lateralSpeed, run.speed / CRUISE, clock, dt);

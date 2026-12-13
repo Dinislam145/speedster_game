@@ -1,11 +1,24 @@
 import { CRAFT_BODY } from './drive-profile.js';
 
+const CRAFT_HITBOX_FRONT_TRIM = 1;
+const CRAFT_HITBOX_REAR_TRIM = 0.2;
+const CRAFT_HITBOX_SIDE_TRIM = 0.1;
+
 export type RoadPose = { x: number; z: number; yaw: number };
 export type RoadHitbox = RoadPose & { halfWidth: number; halfLength: number };
 type CraftHitbox = RoadHitbox & { yaw: 0 };
 
 export function craftHitbox(x: number): CraftHitbox {
-    return { x, z: 0, yaw: 0, ...CRAFT_BODY };
+    const centerShift = (CRAFT_HITBOX_FRONT_TRIM - CRAFT_HITBOX_REAR_TRIM) / 2;
+    const lengthTrim = CRAFT_HITBOX_FRONT_TRIM + CRAFT_HITBOX_REAR_TRIM;
+    return {
+        x,
+        // The nose points toward negative Z, so trimming the front shifts the center toward positive Z.
+        z: centerShift,
+        yaw: 0,
+        halfWidth: CRAFT_BODY.halfWidth - CRAFT_HITBOX_SIDE_TRIM,
+        halfLength: CRAFT_BODY.halfLength - lengthTrim / 2,
+    };
 }
 
 export function touchesCraft(craft: CraftHitbox, npc: RoadHitbox, fromX = craft.x): boolean {
