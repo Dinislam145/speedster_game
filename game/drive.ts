@@ -1,7 +1,8 @@
 import { game } from './engine.js';
-import { buildHighway, ROAD_WIDTH, CIRCUIT_LENGTH } from './highway.js';
 import { spawnVehicle } from './vehicle.js';
-import { CRAFT_BODY, CRUISE, craftLimit, distanceAt, speedAt, timeAt } from './drive-profile.js';
+import { CRAFT_LIMIT, CRUISE, ROLLING_SPEED, distanceAt, speedAt, timeAt } from './drive-profile.js';
+import { showHitbox, spawnHitbox } from './hitbox-view.js';
+import { craftHitbox, touchesCraft } from './hitbox.js';
 import { buildTraffic, type TrafficReport } from './traffic.js';
 import { buildNightCity } from './night-city.js';
 import {
@@ -9,51 +10,47 @@ import {
     CAMERA_LOOK_AHEAD,
     FRAGMENT_LENGTH,
     NIGHT_PROFILE,
+    ROAD_WIDTH,
     type NightRoute,
-    type RouteMode,
 } from './route.js';
 
-export type CityMap = 'night' | 'day';
-export let activeMap: CityMap = 'night';
-export function selectMap(map: CityMap): void {
-    activeMap = map;
-}
-
-export { CRUISE } from './drive-profile.js';
 const CAMERA_DISTANCE = 20.5,
     CAMERA_PITCH = 0.215,
     CAMERA_LAG = 10;
+const STEERING_METRES_PER_HALF_SCREEN = 10;
 let seed: number | undefined;
 let trafficSeedOverride: number | undefined;
 export function selectTrafficSeed(value?: number): void {
     trafficSeedOverride = value;
 }
-let mode: RouteMode = 'random';
 let activeRoute: NightRoute | undefined;
+let startDistance = 0;
+let collisionsEnabled = true;
 
-export function selectNightRoute(nextSeed: number, nextMode: RouteMode): void {
+export function toggleCollisions(): boolean {
+    collisionsEnabled = !collisionsEnabled;
+    return collisionsEnabled;
+}
+
+export function selectNightRoute(nextSeed: number): void {
     seed = nextSeed;
-    mode = nextMode;
-    selectMap('night');
 }
 
 export function roadCheckpoint(name: string): number | undefined {
-    if (activeRoute) return activeRoute.checkpoint(name);
-    const day = { shop: 34, right: 96, left: 280, wrap: 311.3 };
-    return day[name as keyof typeof day];
+    return activeRoute?.checkpoint(name);
 }
 
 export const run = {
+    started: false,
     time: 0,
     distance: 0,
-    speed: 0,
+    roadDistance: 0,
+    speed: ROLLING_SPEED,
     x: 0,
     hint: true,
-    cycles: 0,
-    map: activeMap,
+    map: 'night',
     sections: 0,
     seed: null as number | null,
-    mode: null as RouteMode | null,
     section: null as number | null,
     angle: 0,
     width: ROAD_WIDTH,
@@ -70,50 +67,56 @@ export const run = {
     retired: 0,
     preparedThrough: 0,
     generated: 0,
-    fallbacks: 0,
 };
 
-export function seekDrive(distance: number): void {
-    run.time = timeAt(distance);
-    run.distance = distance;
+export function startDrive(): void {
+    startDistance = run.roadDistance;
+    run.started = true;
+}
+
+export function seekDrive(roadDistance: number): void {
+    if (roadDistance < startDistance) startDistance = 0;
+    run.distance = roadDistance - startDistance;
+    run.time = timeAt(run.distance);
+    run.roadDistance = roadDistance;
     run.speed = speedAt(run.time);
-    run.cycles = activeRoute ? 0 : Math.floor(distance / CIRCUIT_LENGTH);
 }
 
 export function advance(dt: number): void {
-    run.time += dt;
-    run.speed = speedAt(run.time);
-    run.distance = distanceAt(run.time);
-    run.cycles = activeRoute ? 0 : Math.floor(run.distance / CIRCUIT_LENGTH);
+    if (run.started) {
+        run.time += dt;
+        run.speed = speedAt(run.time);
+        run.distance = distanceAt(run.time);
+        run.roadDistance = startDistance + run.distance;
+    } else {
+        run.roadDistance += ROLLING_SPEED * dt;
+    }
 }
 export function steer(deltaPixels: number): number {
     const before = run.x;
-    const half = craftLimit(run.width);
-    const dx = (deltaPixels * (ROAD_WIDTH - 2 * CRAFT_BODY.halfWidth)) / (0.5 * game.screen.width);
-    run.x = Math.max(-half, Math.min(half, before + dx));
+    const dx = (deltaPixels * STEERING_METRES_PER_HALF_SCREEN) / (0.5 * game.screen.width);
+    run.x = Math.max(-CRAFT_LIMIT, Math.min(CRAFT_LIMIT, before + dx));
     if (Math.abs(run.x - before) > 0.001) run.hint = false;
     return run.x - before;
 }
-export function openRoad(withTraffic = false) {
-    const night = activeMap === 'night';
-    if (night && seed === undefined) seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    const route = night ? makeRoute(seed!, mode) : undefined;
+export function openRoad(rollingStart: boolean) {
+    seed ??= crypto.getRandomValues(new Uint32Array(1))[0];
+    const route = makeRoute(seed);
     activeRoute = route;
-    const trafficSeed = withTraffic ? (trafficSeedOverride ?? game.rng.int(0, 0xffffffff)) : null;
+    const trafficSeed = trafficSeedOverride ?? game.rng.int(0, 0xffffffff);
+    startDistance = 0;
     Object.assign(run, {
+        started: !rollingStart,
         time: 0,
         distance: 0,
-        speed: 0,
+        roadDistance: 0,
+        speed: ROLLING_SPEED,
         x: 0,
         hint: true,
-        cycles: 0,
-        map: activeMap,
         sections: 0,
-        seed: night ? seed : null,
-        mode: night ? mode : null,
+        seed,
         section: null,
         angle: 0,
-        width: ROAD_WIDTH,
         fragments: 0,
         trafficSeed,
         traffic: 0,
@@ -127,7 +130,6 @@ export function openRoad(withTraffic = false) {
         retired: 0,
         preparedThrough: 0,
         generated: 0,
-        fallbacks: 0,
     });
     game.rig.pan = false;
     game.rig.drag = false;
@@ -135,40 +137,43 @@ export function openRoad(withTraffic = false) {
     game.rig.yaw = Math.PI;
     game.rig.distance = CAMERA_DISTANCE;
     game.rig.focus(0, 1, -CAMERA_LOOK_AHEAD);
-    const traffic = trafficSeed === null ? undefined : buildTraffic(trafficSeed, night, ROAD_WIDTH);
-    const drawNight = route ? buildNightCity(route, traffic) : undefined;
-    const drawDay = night ? undefined : buildHighway(traffic);
-    const vehicle = spawnVehicle(night);
+    const traffic = buildTraffic(trafficSeed, () => run);
+    const drawNight = buildNightCity(route, traffic.draw);
+    const vehicle = spawnVehicle();
+    const footprint = spawnHitbox('craft-box');
     let cameraX = 0,
-        clock = 0;
-    function draw(dt: number, lateralSpeed: number): void {
+        clock = 0,
+        previousX = 0,
+        previousDistance = 0;
+    function draw(dt: number, lateralSpeed: number): boolean {
         clock += dt;
-        if (drawNight && route) {
-            // Prime the route on entry and after a debug seek, before the camera or
-            // the streamed meshes query the target distance.
-            const from =
-                Math.floor((run.distance - NIGHT_PROFILE.behind) / FRAGMENT_LENGTH) * FRAGMENT_LENGTH;
-            route.cover(from, run.distance + CAMERA_LOOK_AHEAD);
-            const here = route.sampleRoad(run.distance);
-            const ahead = route.sampleRoad(run.distance + CAMERA_LOOK_AHEAD);
-            run.width = here.width;
-            run.section = here.sectionId;
-            run.angle = (route.sectionFor(run.distance).road.angle * 180) / Math.PI;
-            game.rig.yaw = Math.PI + ahead.heading - here.heading;
-        } else if (drawDay) Object.assign(run, drawDay(run.distance, run.time));
-        const half = craftLimit(run.width);
-        run.x = Math.max(-half, Math.min(half, run.x));
+        // Prime the route on entry and after a debug seek, before the camera or
+        // the streamed meshes query the target distance.
+        const from = Math.floor((run.roadDistance - NIGHT_PROFILE.behind) / FRAGMENT_LENGTH) * FRAGMENT_LENGTH;
+        route.cover(from, run.roadDistance + CAMERA_LOOK_AHEAD);
+        const here = route.sampleRoad(run.roadDistance);
+        const ahead = route.sampleRoad(run.roadDistance + CAMERA_LOOK_AHEAD);
+        run.section = here.sectionId;
+        run.angle = (route.sectionFor(run.roadDistance).road.angle * 180) / Math.PI;
+        game.rig.yaw = Math.PI + ahead.heading - here.heading;
+        const hitbox = craftHitbox(run.x);
+        const checkContact = run.started && collisionsEnabled;
+        // Steering precedes forward travel. Check its sweep against the last tick's traffic.
+        const steeredIntoTraffic = checkContact && previousX !== run.x
+            && Math.abs(run.roadDistance - previousDistance) <= FRAGMENT_LENGTH
+            && traffic.hitboxes.some(npc => touchesCraft(hitbox, npc, previousX));
+        previousX = run.x;
+        previousDistance = run.roadDistance;
         const desired = run.x * 0.91;
         cameraX += (desired - cameraX) * (1 - Math.exp(-CAMERA_LAG * dt));
         // Keep the ship visible even when a pointer crosses the screen in one tick.
         cameraX = Math.max(run.x - 1.45, Math.min(run.x + 1.45, cameraX));
         game.rig.focus(cameraX, 1, -CAMERA_LOOK_AHEAD);
-        if (drawNight && route) {
-            Object.assign(run, drawNight(run.distance, run.time));
-            run.generated = route.created;
-            run.fallbacks = route.fallbacks;
-        }
+        Object.assign(run, drawNight(run.roadDistance, run.time));
+        run.generated = route.created;
         vehicle(run.x, lateralSpeed, run.speed / CRUISE, clock, dt);
+        showHitbox(footprint, hitbox);
+        return checkContact && (steeredIntoTraffic || traffic.hitboxes.some(npc => touchesCraft(hitbox, npc)));
     }
     draw(0, 0);
     return draw;

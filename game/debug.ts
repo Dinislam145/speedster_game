@@ -1,10 +1,13 @@
 import { game } from './engine.js';
-import { CRUISE, roadCheckpoint, run, seekDrive, selectMap, selectNightRoute, selectTrafficSeed } from './drive.js';
-import { toggleSafeRoute, toggleTrafficBoxes } from './traffic.js';
-import type { RouteMode } from './route.js';
+import { roadCheckpoint, run, seekDrive, selectNightRoute, selectTrafficSeed, toggleCollisions } from './drive.js';
+import { distanceAt } from './drive-profile.js';
+import { toggleHitboxes } from './hitbox-view.js';
+import { toggleSafeRoute } from './traffic.js';
+
+const LONGRUN_SECONDS = 120;
 
 function jump(distance: number | undefined) {
-    if (game.scenes.current !== 'play') return 'Start a drive first';
+    if (game.scenes.current !== 'play' || !run.started) return 'Start a drive first';
     if (distance === undefined) return 'Checkpoint unavailable on this route';
     seekDrive(distance);
     return 'Distance ' + distance + ' m';
@@ -27,7 +30,8 @@ export function addDebugControls(): void {
             if (value !== 'random' && (!value || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff))
                 return 'Use an unsigned 32-bit seed or random';
             selectTrafficSeed(value === 'random' ? undefined : seed);
-            if (game.scenes.current === 'play') game.scenes.go('play');
+            if (game.scenes.current === 'play' || game.scenes.current === 'title')
+                game.scenes.go(game.scenes.current);
             return 'Traffic seed ' + value;
         },
     });
@@ -38,8 +42,13 @@ export function addDebugControls(): void {
     });
     game.cheats.add({
         name: 'traffic-boxes',
-        does: 'Show or hide NPC footprints',
-        run: () => toggleTrafficBoxes() ? 'NPC footprints visible' : 'NPC footprints hidden',
+        does: 'Show or hide the craft and NPC footprints',
+        run: () => toggleHitboxes() ? 'Hitboxes visible' : 'Hitboxes hidden',
+    });
+    game.cheats.add({
+        name: 'collisions',
+        does: 'Toggle craft collisions for route inspection',
+        run: () => toggleCollisions() ? 'Collisions on' : 'Collisions off',
     });
     game.cheats.add({
         name: 'probe',
@@ -77,38 +86,21 @@ export function addDebugControls(): void {
         },
     });
     game.cheats.add({
-        name: 'map',
-        args: 'night|day',
-        does: 'Open a map on its starting grid',
-        run: (map) => {
-            if (map !== 'night' && map !== 'day') return 'Choose night or day';
-            selectMap(map);
-            game.scenes.go('title');
-            return map;
-        },
-    });
-    game.cheats.add({
         name: 'route',
-        args: 'seed [random|control]',
+        args: 'seed',
         does: 'Start a reproducible night route with a numeric seed',
-        run: (value, mode = 'random') => {
+        run: value => {
             const seed = Number(value);
-            if (
-                !value ||
-                !Number.isInteger(seed) ||
-                seed < 0 ||
-                seed > 0xffffffff ||
-                (mode !== 'random' && mode !== 'control')
-            )
-                return 'Use an unsigned 32-bit seed and random or control';
-            selectNightRoute(seed, mode as RouteMode);
+            if (!value || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
+                return 'Use an unsigned 32-bit seed';
+            selectNightRoute(seed);
             game.scenes.go('title');
-            return mode + ' route, seed ' + seed;
+            return 'Night route, seed ' + seed;
         },
     });
     game.cheats.add({
         name: 'checkpoint',
-        args: 'right|left|wrap|shop|narrow|left135|right135',
+        args: 'bend|left|wrap|shop',
         does: 'Jump to a route checkpoint',
         run: (name) => jump(roadCheckpoint(name ?? '')),
     });
@@ -126,6 +118,6 @@ export function addDebugControls(): void {
     game.cheats.add({
         name: 'longrun',
         does: 'Advance to two minutes',
-        run: () => jump(119 * CRUISE),
+        run: () => jump(run.roadDistance - run.distance + distanceAt(LONGRUN_SECONDS)),
     });
 }

@@ -4,8 +4,8 @@ import { game } from './engine.js';
 const HOVER = 0.58;
 const BANK_LIMIT = 0.19;
 const EXHAUST_Y = -0.222;
-const NIGHT_EXHAUST_ALPHA = 0.36;
-export function spawnVehicle(night: boolean) {
+const EXHAUST_ALPHA = 0.36;
+export function spawnVehicle() {
     const craft = game.modelFiles.spawn('kestrel', { id: 'craft', size: CRAFT_BODY.halfLength * 2, y: HOVER });
     const exhausts = [-1, 1].map((side) => {
         const x = side * 0.56;
@@ -17,7 +17,7 @@ export function spawnVehicle(night: boolean) {
             z: 1.965,
             unlit: true,
             texture: 'jet-flame',
-            alpha: night ? NIGHT_EXHAUST_ALPHA : 0.9,
+            alpha: EXHAUST_ALPHA,
         });
         return { obj, x };
     });
@@ -28,8 +28,8 @@ export function spawnVehicle(night: boolean) {
         y: 0.012,
         z: 0.08,
         size: [1.98, 0.008, 3.25],
-        color: night ? '#060c18' : '#233b46',
-        alpha: night ? 0.62 : 0.25,
+        color: '#060c18',
+        alpha: 0.62,
         unlit: true,
     });
     let bank = 0;

@@ -2,12 +2,13 @@ import { CURB_FITTING, DRAIN_FITTING, DRAIN_SPACING, GARAGE_PROPS, LANTERN_HEIGH
 import { facadeLights, garageBays } from './building-lights.js';
 import { buildingSize, frontage, tower, type Building } from './buildings.js';
 import { game } from './engine.js';
-import { trafficAcross, type TrafficView } from './traffic.js';
+import type { TrafficView } from './traffic.js';
 import { DOOR_LIGHTS, NAMES, NEON, NIGHT_HAZE, signFrames, streetFrames } from './night-art.js';
 import {
     CAMERA_LOOK_AHEAD,
     FRAGMENT_LENGTH,
     NIGHT_PROFILE,
+    ROAD_WIDTH,
     routeHash,
     sampleSection,
     type NightRoute,
@@ -15,6 +16,7 @@ import {
 } from './route.js';
 
 const WALK = 2.8;
+const ROAD_HALF_WIDTH = ROAD_WIDTH / 2;
 const CURB = 0.15;
 const STEP = 4;
 const TILE = FRAGMENT_LENGTH;
@@ -232,7 +234,8 @@ function ribbon(fragment: Fragment, origin: ReturnType<typeof sampleSection>): v
     function strip(out: number[], low: number, y0: number, high: number, y1: number, nx: number, ny: number) {
         function vertex(i: number, curbOffset: number, y: number, u: number): Vertex {
             const p = samples[i];
-            const offset = (Math.sign(curbOffset) * p.width) / 2 + curbOffset - Math.sign(curbOffset);
+            const side = Math.sign(curbOffset);
+            const offset = side * ROAD_HALF_WIDTH + curbOffset - side;
             return [
                 p.x - origin.x + offset * p.cos,
                 y,
@@ -252,7 +255,7 @@ function ribbon(fragment: Fragment, origin: ReturnType<typeof sampleSection>): v
             out.push(...a, ...b, ...c, ...a, ...c, ...d);
         }
     }
-    // ±1 identifies the road edge. Extra metres beyond it follow the same width profile.
+    // ±1 identifies the road edge. Larger offsets extend out from that edge.
     strip(deck, -1, 0, 1, 0, 0, 1);
     strip(paving, -1 - WALK, CURB, -1, CURB, 0, 1);
     strip(paving, 1, CURB, 1 + WALK, CURB, 0, 1);
@@ -288,7 +291,7 @@ function defineWindowSpill(
     const width = WALK + WINDOW_SPILL_ROAD_WIDTH;
     function vertex(i: number, outward: number, y: number): Vertex {
         const p = samples[i];
-        const across = side * (p.width / 2 + outward);
+        const across = side * (ROAD_HALF_WIDTH + outward);
         return [
             p.x - origin.x + across * p.cos,
             y,
@@ -349,7 +352,7 @@ function frontageLot(section: RoadSection, start: number, end: number, side: num
     const seed = routeHash(tileSeed ^ Math.imul(side, 0x27d4eb2d));
     const key = frontage(section.environment.district, seed);
     const size = buildingSize(key);
-    const innerEdge = origin.width / 2 + WALK + size.z;
+    const innerEdge = ROAD_HALF_WIDTH + WALK + size.z;
     const roadToLot = 1 - innerEdge / NIGHT_PROFILE.radius[0];
     const scale = Math.min(1, ((end - start) * roadToLot - LOT_GAP) / size.x);
     const halfWidth = scale >= MIN_LOT_SCALE ? size.x * scale / (2 * roadToLot) : 0;
@@ -379,7 +382,7 @@ function dress(fragment: Fragment, pool: InstancePool, route: NightRoute): void 
         obj.frame = piece.textures?.[0] ?? game.assets.frame('white').index;
         if (bridge) {
             obj.y = 8.6;
-            obj.sx = origin.width + 11;
+            obj.sx = ROAD_WIDTH + 11;
             obj.sy = 1.6;
             obj.sz = 1.8;
         }
@@ -456,7 +459,7 @@ function dress(fragment: Fragment, pool: InstancePool, route: NightRoute): void 
     }
     function sidewalk(distance: number, side: number, depth: number) {
         const at = distance < end ? sampleSection(section, distance) : route.sampleRoad(distance);
-        const across = side * (at.width / 2 + WALK - depth);
+        const across = side * (ROAD_HALF_WIDTH + WALK - depth);
         return { x: at.x + at.cos * across, z: at.z + at.sin * across, heading: at.heading };
     }
     const { firstDistance, spacing, side, setbackFromCurb, fixtureColor, light } = ROAD_STREETLIGHT;
@@ -481,7 +484,7 @@ function dress(fragment: Fragment, pool: InstancePool, route: NightRoute): void 
     function parkAnchor(lot: ReturnType<typeof frontageLot>, side: number, direction: number,
         setback = PARK_LANTERN_SETBACK) {
         const at = lot.origin;
-        const across = side * (at.width / 2 + WALK + setback);
+        const across = side * (ROAD_HALF_WIDTH + WALK + setback);
         const along = direction * lot.wallHalfWidth;
         return { x: at.x + at.cos * across + at.sin * along, z: at.z + at.sin * across - at.cos * along };
     }
@@ -536,7 +539,7 @@ function dress(fragment: Fragment, pool: InstancePool, route: NightRoute): void 
             if (row !== 0 && side !== BACKGROUND_BUILDING_SIDE) continue;
             const key = row === 0 ? lot.key : tower(routeHash(seed + row));
             const size = buildingSize(key);
-            const setback = origin.width / 2 + WALK + layout.offset;
+            const setback = ROAD_HALF_WIDTH + WALK + layout.offset;
             // On the inside of a bend, successive lots are closer than their road centres.
             const innerEdge = setback + size.z * layout.scale;
             const room = length * (1 - innerEdge / NIGHT_PROFILE.radius[0]) - LOT_GAP;
@@ -835,9 +838,8 @@ export function buildNightCity(route: NightRoute, drawTraffic?: TrafficView) {
                 piece.fresh = false;
             }
         }
-        const traffic = drawTraffic?.(distance, elapsed, from, cursor, (along, car) => {
+        const traffic = drawTraffic?.(distance, elapsed, from, cursor, (along, across) => {
             const at = route.sampleRoad(along);
-            const across = trafficAcross(at.width, car);
             const dx = at.x + at.cos * across - here.x;
             const dz = at.z + at.sin * across - here.z;
             return {

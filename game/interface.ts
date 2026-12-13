@@ -103,10 +103,10 @@ export function showGraphic(key: string, x: number, y: number) {
 }
 // The painted face supplies the Cyrillic lettering on every platform; the UI
 // widget owns pointer capture, keyboard focus, hit testing and activation.
-export function control(key: string, x: number, y: number, click: () => void): void {
+export function control(key: string, x: number, y: number, click: () => void): () => void {
     const { width, height } = frames.get(key)!;
-    showGraphic(key, x, y);
-    game.ui.button({
+    const face = showGraphic(key, x, y);
+    const button = game.ui.button({
         id: key,
         anchor: 'center',
         x: x - game.screen.width / 2,
@@ -124,4 +124,8 @@ export function control(key: string, x: number, y: number, click: () => void): v
             radius: 0,
         },
     });
+    return () => {
+        face.kill();
+        button.kill();
+    };
 }

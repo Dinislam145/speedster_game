@@ -85,41 +85,4 @@ export function makeArt(): void {
         },
         { res: 1 },
     );
-    game.paint(
-        'daylight',
-        720,
-        1280,
-        (ctx) => {
-            const sky = ctx.createLinearGradient(0, 0, 0, 500);
-            sky.addColorStop(0, '#66b7d4');
-            sky.addColorStop(0.65, '#b8dedf');
-            sky.addColorStop(1, '#e0e8da');
-            ctx.fillStyle = sky;
-            ctx.fillRect(0, 0, 720, 1280);
-            ctx.fillStyle = '#fff1c4';
-            ctx.beginPath();
-            ctx.arc(519, 222, 48, 0, Math.PI * 2);
-            ctx.fill();
-            // Long flat cloud banks echo the horizontal tiers of the city.
-            for (const [x, y, w] of [
-                [45, 152, 136],
-                [316, 104, 88],
-                [434, 246, 155],
-                [117, 226, 61],
-            ]) {
-                ctx.fillStyle = '#eff4e7';
-                ctx.beginPath();
-                ctx.moveTo(x, y);
-                ctx.lineTo(x + w * 0.22, y - 3);
-                ctx.lineTo(x + w * 0.31, y - 9);
-                ctx.lineTo(x + w * 0.51, y - 9);
-                ctx.lineTo(x + w * 0.58, y - 4);
-                ctx.lineTo(x + w * 0.84, y - 4);
-                ctx.lineTo(x + w, y);
-                ctx.closePath();
-                ctx.fill();
-            }
-        },
-        { res: 1 },
-    );
 }

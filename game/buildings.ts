@@ -25,10 +25,3 @@ export function tower(seed: number): Building {
 export function buildingSize(key: Building) {
     return game.modelFiles.get(key)!.size;
 }
-export function spawnBuilding(key: Building, id: string, scale: number, base: number, side: number) {
-    const { x, y, z } = buildingSize(key);
-    return game.modelFiles.spawn(key, {
-        id, tags: ['building'], size: Math.max(x, y, z) * scale,
-        y: base + y * scale / 2, yaw: side * Math.PI / 2,
-    });
-}

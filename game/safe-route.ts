@@ -1,7 +1,8 @@
 import { CRAFT_BODY } from './drive-profile.js';
-import { routeHash } from './route.js';
+import { ROAD_WIDTH, routeHash } from './route.js';
 
 export const LANES = [-1, 0, 1] as const;
+export const LANE_WIDTH = ROAD_WIDTH / LANES.length;
 export type Lane = (typeof LANES)[number];
 
 const MIN_RUN = 5;
@@ -72,7 +73,7 @@ export function safeRoute(seed: number) {
     };
 }
 
-export function safeAcross(segment: SafeSegment, distance: number, laneWidth: number): number {
+export function safeAcross(segment: SafeSegment, distance: number): number {
     const progress = (distance - segment.from) / (segment.to - segment.from);
-    return laneWidth * (segment.lane + (segment.nextLane - segment.lane) * progress);
+    return LANE_WIDTH * (segment.lane + (segment.nextLane - segment.lane) * progress);
 }

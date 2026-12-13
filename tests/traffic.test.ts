@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import colliders from '../game/assets/npc_cars/colliders.json';
-import { ACCEL_TIME, CRAFT_BODY, CRUISE, craftLimit, distanceAt, timeAt } from '../game/drive-profile.js';
-import { safeAcross, safeRoute } from '../game/safe-route.js';
-import { planTraffic, positionAt, RETIRE_DISTANCE } from '../game/traffic-plan.js';
+import { ACCEL_TIME, CRAFT_BODY, CRAFT_LIMIT, CRUISE, distanceAt, timeAt } from '../game/drive-profile.js';
+import { craftHitbox, touchesCraft } from '../game/hitbox.js';
+import { ROAD_WIDTH } from '../game/route.js';
+import { LANE_WIDTH, safeAcross, safeRoute } from '../game/safe-route.js';
+import { planTraffic, positionAt, RETIRE_DISTANCE, trafficAcross } from '../game/traffic-plan.js';
 
 const bodies = Object.entries(colliders).map(([key, { size, offset }]) => {
     const file = readFileSync(new URL('../game/assets/npc_cars/' + key + '.glb', import.meta.url));
@@ -29,13 +31,42 @@ function encounterBoundary(car: Parameters<typeof positionAt>[0], offset: number
     return (low + high) / 2;
 }
 
+test('footprints count edge contact and distinguish the direction of an NPC turn', () => {
+    const craft = craftHitbox(0);
+    const npc = { x: 2, z: 0, yaw: 0, halfWidth: 1, halfLength: 2 };
+    assert.ok(touchesCraft(craft, npc));
+    assert.ok(!touchesCraft(craft, { ...npc, x: 2.01 }));
+
+    const corner = { ...npc, x: 2.4, z: -3.2, yaw: Math.PI / 4 };
+    assert.ok(touchesCraft(craft, corner));
+    assert.ok(!touchesCraft(craft, { ...corner, yaw: -corner.yaw }));
+});
+
+test('a lateral swipe can contact a car between two clear endpoints', () => {
+    const npc = { x: 0, z: 0, yaw: 0, halfWidth: 1, halfLength: 2 };
+    assert.ok(!touchesCraft(craftHitbox(-4), npc));
+    assert.ok(!touchesCraft(craftHitbox(4), npc));
+    assert.ok(touchesCraft(craftHitbox(4), npc, -4));
+    assert.ok(!touchesCraft(craftHitbox(4), { ...npc, z: -5 }, -4));
+});
+
 test('one distance has three independent lane slots', () => {
-    const planned = planTraffic(42, bodies, () => [], 4, 4)(0);
+    const planned = planTraffic(42, bodies, () => [])(0);
     const first = [0, 1, 2].map(slot => planned.get(slot));
     assert.deepEqual(first.map(car => car?.lane), [-1, 0, 1]);
     assert.equal(new Set(first.map(car => car?.start)).size, 1);
     assert.equal(new Set(first.map(car => car?.launch)).size, 1);
     assert.equal(new Set(first.map(car => car?.jitter)).size, 3);
+});
+
+test('the 15 m road places NPCs and the safe route in the same 5 m lanes', () => {
+    assert.equal(ROAD_WIDTH, 15);
+    assert.equal(LANE_WIDTH, 5);
+    assert.ok(Math.abs(CRAFT_LIMIT - 5.9) < 1e-9);
+    assert.equal(trafficAcross({ lane: -1, jitter: 0 }), -5);
+    assert.equal(trafficAcross({ lane: 1, jitter: 0 }), 5);
+    assert.equal(safeAcross({ from: 0, to: 10, lane: -1, nextLane: -1 }, 5), -5);
+    assert.equal(safeAcross({ from: 0, to: 10, lane: 1, nextLane: 1 }, 5), 5);
 });
 
 test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 km', () => {
@@ -48,10 +79,8 @@ test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 k
     let clearDuringLaneChange = 0;
     let reachedLaneLimit = false;
     for (let seed = 0; seed < 1_000; seed++) {
-        const width = seed % 2 ? 12 : 10;
         const route = safeRoute(seed);
-        const maxWidth = width === 10 ? 14 : 12;
-        const plan = planTraffic(seed, bodies, route, width / 3, maxWidth / 3);
+        const plan = planTraffic(seed, bodies, route);
         const segments = route(0, 10_000);
         assert.equal(segments[0].lane, 0);
         const straight = segments.filter(segment => segment.lane === segment.nextLane);
@@ -72,9 +101,9 @@ test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 k
             reachedLaneLimit ||= runCount === 2 && Math.abs(runDistance - 35) < 1e-9;
         }
         for (const [i, segment] of segments.entries()) {
-            const startX = safeAcross(segment, segment.from, width / 3);
-            const endX = safeAcross(segment, segment.to, width / 3);
-            assert.ok(Math.max(Math.abs(startX), Math.abs(endX)) <= craftLimit(width));
+            const startX = safeAcross(segment, segment.from);
+            const endX = safeAcross(segment, segment.to);
+            assert.ok(Math.max(Math.abs(startX), Math.abs(endX)) <= CRAFT_LIMIT);
             const length = segment.to - segment.from;
             if (segment.lane === segment.nextLane) {
                 assert.ok(length >= 5 - 1e-9 && length <= 25 + 1e-9);
@@ -102,25 +131,23 @@ test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 k
                 const reach = 4.13 / 2 + Math.hypot(car.body.halfWidth, car.body.halfLength) + 1.25;
                 const from = distanceAt(encounterBoundary(car, -reach));
                 const end = distanceAt(encounterBoundary(car, reach));
-                const xAtNarrowest = car.lane * width / 3 + car.jitter;
-                const xAtWidest = car.lane * maxWidth / 3 + car.jitter;
+                const carX = car.lane * LANE_WIDTH + car.jitter;
                 const halfBodies = CRAFT_BODY.halfWidth + car.body.halfWidth;
                 if (route(car.start, car.start).some(segment =>
-                    Math.abs(safeAcross(segment, car.start, width / 3) - xAtNarrowest) < halfBodies
+                    Math.abs(safeAcross(segment, car.start) - carX) < halfBodies
                 )) carsStartingOnRoute++;
                 for (const segment of route(from, end)) {
                     const low = Math.max(segment.from, from);
                     const high = Math.min(segment.to, end);
                     for (const along of [low, (low + high) / 2, high]) {
-                        const x = safeAcross(segment, along, width / 3);
-                        const separation = Math.max(x - Math.max(xAtNarrowest, xAtWidest),
-                            Math.min(xAtNarrowest, xAtWidest) - x);
+                        const x = safeAcross(segment, along);
+                        const separation = Math.abs(x - carX);
                         assert.ok(separation > halfBodies + 0.30);
                     }
                     if (segment.lane === car.lane || segment.nextLane === car.lane) clearDuringLaneChange++;
                 }
-                const retire = (car.start - car.speed * car.launch + RETIRE_DISTANCE + CRUISE * ACCEL_TIME / 2)
-                    / (CRUISE - car.speed);
+                const retire = ACCEL_TIME +
+                    (positionAt(car, ACCEL_TIME) + RETIRE_DISTANCE - distanceAt(ACCEL_TIME)) / (CRUISE - car.speed);
                 const follower = trailing.get(car.lane);
                 if (follower && follower.retire >= car.launch) {
                     const gap = Math.max(5.5, car.body.halfLength + follower.car.body.halfLength + 0.75);
@@ -145,7 +172,7 @@ test('1,000 seeds preserve the reserved route and gaps between NPCs through 10 k
 });
 
 test('same seed restores identical active cars after moving forward and backward', () => {
-    const make = (seed: number) => planTraffic(seed, bodies, safeRoute(seed), 10 / 3, 14 / 3);
+    const make = (seed: number) => planTraffic(seed, bodies, safeRoute(seed));
     const live = make(42);
     const activeAt = (plan: ReturnType<typeof planTraffic>, time: number) =>
         [...plan(time)].filter(([, car]) => positionAt(car, time) >= distanceAt(time) - RETIRE_DISTANCE);

@@ -1,6 +1,6 @@
-import { ACCEL_TIME, CRAFT_BODY, CRUISE, SIDE_MARGIN, distanceAt } from './drive-profile.js';
+import { CRAFT_BODY, CRUISE, SIDE_MARGIN, distanceAt, timeToClose } from './drive-profile.js';
 import { NIGHT_PROFILE, ROAD_SAMPLE_STEP, routeHash } from './route.js';
-import { LANES, safeAcross, type Lane, type safeRoute } from './safe-route.js';
+import { LANES, LANE_WIDTH, safeAcross, type Lane, type safeRoute } from './safe-route.js';
 
 const MIN_SPEED = 15;
 const MAX_SPEED = 25;
@@ -31,6 +31,10 @@ export function positionAt(car: PlannedCar, time: number): number {
     return car.start + (time - car.launch) * car.speed;
 }
 
+export function trafficAcross(car: Pick<PlannedCar, 'lane' | 'jitter'>): number {
+    return car.lane * LANE_WIDTH + car.jitter;
+}
+
 function encounterReach(body: TrafficBody): number {
     return CRAFT_BODY.halfLength + Math.hypot(body.halfWidth, body.halfLength)
         + LONG_MARGIN + CURVE_ALLOWANCE;
@@ -39,29 +43,25 @@ function encounterReach(body: TrafficBody): number {
 function encounterAt(car: PlannedCar): Encounter {
     const reach = encounterReach(car.body);
     const intercept = positionAt(car, 0);
-    const acceleration = CRUISE / ACCEL_TIME;
-    const atCruise = distanceAt(ACCEL_TIME) - car.speed * ACCEL_TIME;
-    // Solve player distance − NPC travel from its extrapolated origin on the closing branch.
-    const crossing = (target: number) => target <= atCruise
-        ? (car.speed + Math.sqrt(car.speed ** 2 + 2 * acceleration * target)) / acceleration
-        : (target + distanceAt(ACCEL_TIME)) / (CRUISE - car.speed);
-    const from = car.start - distanceAt(car.launch) <= reach ? car.launch : crossing(intercept - reach);
-    return { from, to: crossing(intercept + reach) };
+    const from = car.start - distanceAt(car.launch) <= reach
+        ? car.launch
+        : timeToClose(car.speed, intercept - reach);
+    return { from, to: timeToClose(car.speed, intercept + reach) };
 }
 
-function lateralReach(body: TrafficBody, maxLaneWidth: number): number {
+function lateralReach(body: TrafficBody): number {
     const reach = encounterReach(body);
     const turn = reach / Math.min(...NIGHT_PROFILE.radius);
     const drift = turn * (reach / 2 + ROAD_SAMPLE_STEP);
-    const outerOffset = maxLaneWidth + LANE_JITTER;
+    const outerOffset = LANE_WIDTH + LANE_JITTER;
     return CRAFT_BODY.halfWidth + body.halfWidth + SIDE_MARGIN + drift
         + outerOffset * (1 - Math.cos(turn)) + body.halfLength * Math.sin(turn);
 }
 
 export function planTraffic(seed: number, bodies: readonly TrafficBody[],
-    route: ReturnType<typeof safeRoute>, laneWidth: number, maxLaneWidth: number,
+    route: ReturnType<typeof safeRoute>,
 ) {
-    const lateralReaches = bodies.map(body => lateralReach(body, maxLaneWidth));
+    const lateralReaches = bodies.map(lateralReach);
     const planned = new Map<number, PlannedCar>();
     const lastInLane: (PlannedCar | undefined)[] = [];
     let nextRow = 0;
@@ -108,10 +108,8 @@ export function planTraffic(seed: number, bodies: readonly TrafficBody[],
                 let lowerSpeed = MIN_SPEED;
                 if (follower) {
                     const gap = Math.max(MIN_CENTER_GAP, body.halfLength + follower.body.halfLength + LONG_MARGIN);
-                    // At this time a follower that closes to the minimum gap leaves both cars behind the
-                    // retirement boundary. For the current drive profile this is always after acceleration.
-                    const safeTime = (positionAt(follower, 0) + CRUISE * ACCEL_TIME / 2 + RETIRE_DISTANCE + gap)
-                        / (CRUISE - follower.speed);
+                    // When a follower closes to the minimum gap after this time, both cars are behind the craft.
+                    const safeTime = timeToClose(follower.speed, positionAt(follower, 0) + RETIRE_DISTANCE + gap);
                     const timeLeft = safeTime - launch;
                     if (timeLeft > 0) {
                         const spareGap = start - positionAt(follower, launch) - gap;
@@ -127,15 +125,14 @@ export function planTraffic(seed: number, bodies: readonly TrafficBody[],
                 const encounter = encounterAt(car);
                 const from = distanceAt(encounter.from);
                 const to = distanceAt(encounter.to);
-                const nearX = car.lane * laneWidth + car.jitter;
-                const farX = car.lane * maxLaneWidth + car.jitter;
-                const left = Math.min(nearX, farX) - lateralReaches[bodyIndex];
-                const right = Math.max(nearX, farX) + lateralReaches[bodyIndex];
+                const x = trafficAcross(car);
+                const left = x - lateralReaches[bodyIndex];
+                const right = x + lateralReaches[bodyIndex];
                 // The route centre moves linearly across each piece. Its two clipped endpoints
                 // bound the whole manoeuvre while the two vehicles are alongside each other.
                 const intersects = route(from, to).some(segment => {
-                    const first = safeAcross(segment, Math.max(segment.from, from), laneWidth);
-                    const last = safeAcross(segment, Math.min(segment.to, to), laneWidth);
+                    const first = safeAcross(segment, Math.max(segment.from, from));
+                    const last = safeAcross(segment, Math.min(segment.to, to));
                     return Math.min(first, last) <= right && Math.max(first, last) >= left;
                 });
                 if (intersects) continue;
