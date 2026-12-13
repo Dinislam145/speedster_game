@@ -25,6 +25,12 @@
       "id": "core-3d"
     },
     {
+      "id": "render-3d",
+      "options": {
+        "msaa": false
+      }
+    },
+    {
       "id": "model-files-3d"
     }
   ],

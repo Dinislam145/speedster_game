@@ -36,7 +36,7 @@ export const composed = createGame({"width":720,"height":1280,"fit":"letterbox",
     .use(backdropSky())
     .use(backdropStars())
     .use(geometry3d())
-    .use(render3d())
+    .use(render3d({"msaa":false}))
     .use(lighting3d())
     .use(maths())
     .use(color())
