@@ -1,26 +1,37 @@
 import { game } from './engine.js';
-import { roadCheckpoint, run, seekDrive, selectNightRoute, selectTrafficSeed, toggleCollisions } from './drive.js';
-import { distanceAt } from './drive-profile.js';
-import { toggleHitboxes } from './hitbox-view.js';
-import { toggleSafeRoute } from './traffic.js';
+import { currentSession, location, selectRoute, selectTrafficSeed, setLanes, toggleCollisions } from './gameplay/session.js';
+import { toggleHitboxes } from './debug/view/hitboxes.js';
+import { toggleSafeRoute } from './debug/view/safe-route.js';
+import { inspectRun } from './debug/inspection.js';
+import { roadCheckpoint } from './debug/checkpoints.js';
 
 const LONGRUN_SECONDS = 120;
 
 function jump(distance: number | undefined) {
-    if (game.scenes.current !== 'play' || !run.started) return 'Start a drive first';
+    const session = currentSession();
+    if (game.scenes.current !== 'play' || !session?.state.progress.started) return 'Start a drive first';
     if (distance === undefined) return 'Checkpoint unavailable on this route';
-    seekDrive(distance);
+    session.simulation.seek(distance);
     return 'Distance ' + distance + ' m';
 }
 
 export function addDebugControls(): void {
-    // One state object: a second inspect.state would replace the first.
-    game.inspect.state(() => ({
-        ...run,
-        lightsSent: game.lights.active,
-        lightsAll: game.lights.all.length,
-        lightsMax: game.lights.max,
-    }));
+    game.inspect.state(inspectRun);
+    game.cheats.add({
+        name: 'lanes',
+        args: 'count|reset',
+        does: 'Restart with the same seeds and a temporary lane count',
+        run: value => {
+            if (!value) return 'Use a lane count or reset';
+            try {
+                const count = setLanes(value === 'reset' ? undefined : Number(value));
+                return 'Road lanes ' + count;
+            } catch (error) {
+                if (error instanceof RangeError) return error.message;
+                throw error;
+            }
+        },
+    });
     game.cheats.add({
         name: 'traffic-seed',
         args: 'seed|random',
@@ -30,8 +41,6 @@ export function addDebugControls(): void {
             if (value !== 'random' && (!value || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff))
                 return 'Use an unsigned 32-bit seed or random';
             selectTrafficSeed(value === 'random' ? undefined : seed);
-            if (game.scenes.current === 'play' || game.scenes.current === 'title')
-                game.scenes.go(game.scenes.current);
             return 'Traffic seed ' + value;
         },
     });
@@ -52,50 +61,19 @@ export function addDebugControls(): void {
     });
     game.cheats.add({
         name: 'probe',
-        does: 'TEMP: report glow materials and spot lamps',
-        run: () => {
-            const lines: string[] = [];
-            for (const key of ['illuminated-bollard', 'curb-light', 'vending-machine', 'minimart-facade']) {
-                const model = game.modelFiles.get(key);
-                if (!model) continue;
-                lines.push(key + ': ' + model.parts.map((part) => {
-                    const material = game.world3d.materialAt(part.material);
-                    return (material?.name ?? '?').split(':').pop() + ' e=' + (material?.emissive.toFixed(2) ?? '?');
-                }).join(', '));
-            }
-            const lamps = game.lights.all;
-            lines.push('lamps ' + lamps.length + ' spots ' + lamps.filter(h => h.light3d.cone > 0).length);
-            const eye = game.world3d.camera.eye;
-            const ranges = lamps
-                .map(h => Math.hypot(h.x - eye.x, h.y - eye.y, h.z - eye.z))
-                .sort((a, b) => a - b);
-            lines.push('range 160=' + (ranges[159]?.toFixed(0) ?? '-') +
-                ' 256=' + (ranges[255]?.toFixed(0) ?? '-') +
-                ' last=' + (ranges.at(-1)?.toFixed(0) ?? '-'));
-            for (const key of ['curb-light', 'illuminated-bollard']) {
-                const list = lamps.filter(h => h.id.startsWith('night-' + key + '-lamp'));
-                const sample = list.slice(0, 2).map(h => {
-                    const d = h.light3d;
-                    return `r${d.radius.toFixed(0)} i${d.intensity.toFixed(0)} cone${(d.cone * 180 / Math.PI).toFixed(0)}` +
-                        ` dir${(d.dir * 180 / Math.PI).toFixed(0)} pitch${(d.pitch * 180 / Math.PI).toFixed(0)}` +
-                        ` on${d.on} y${h.y.toFixed(2)}`;
-                });
-                lines.push(key + ' x' + list.length + ': ' + sample.join(' | '));
-            }
-            return lines.join(' || ');
-        },
+        does: 'Inspect lighting in the current location',
+        run: () => location.probe?.() ?? 'No lighting diagnostics',
     });
     game.cheats.add({
         name: 'route',
         args: 'seed',
-        does: 'Start a reproducible night route with a numeric seed',
+        does: 'Start a reproducible route with a numeric seed',
         run: value => {
             const seed = Number(value);
             if (!value || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
                 return 'Use an unsigned 32-bit seed';
-            selectNightRoute(seed);
-            game.scenes.go('title');
-            return 'Night route, seed ' + seed;
+            selectRoute(seed);
+            return 'Route, seed ' + seed;
         },
     });
     game.cheats.add({
@@ -118,6 +96,9 @@ export function addDebugControls(): void {
     game.cheats.add({
         name: 'longrun',
         does: 'Advance to two minutes',
-        run: () => jump(run.roadDistance - run.distance + distanceAt(LONGRUN_SECONDS)),
+        run: () => {
+            const state = currentSession()?.state;
+            return jump(state && state.progress.startDistance + state.pace.distanceAt(LONGRUN_SECONDS));
+        },
     });
 }

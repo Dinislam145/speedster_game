@@ -1,28 +1,28 @@
-import { advance, openRoad, run } from '../drive.js';
 import { game } from '../engine.js';
-import { control, showGraphic } from '../interface.js';
-import { enterRollingDrive } from './Play.js';
+import { actions } from '../gameplay/actions.js';
+import { enterSession, exitSession, currentSettings, selectLocation, selectDifficulty } from '../gameplay/session.js';
+import { showTitle } from '../ui/screens/title.js';
+import { backPressed, startPressed } from '../input/keyboard.js';
 
 export const Title = {
     name: 'title',
     enter(): void {
-        const draw = openRoad(true);
-        const masthead = showGraphic('masthead', 360, 133);
-        const removeStart = control('start', 360, 1174, start);
-        const step = game.step('rolling', (dt) => {
-            if (game.input.keyPressed('Space') || game.input.keyPressed('Enter')) start();
-            else {
-                advance(dt);
-                draw(dt, 0);
-            }
+        const session = enterSession('title');
+        const view = showTitle({
+            ...currentSettings(), start, chooseMap: selectLocation, chooseDifficulty: selectDifficulty,
+        });
+        const step = game.step('rolling', dt => {
+            if (backPressed()) view.back();
+            if (view.canStart && startPressed()) start();
+            else session.tick(dt);
         });
 
         function start(): void {
-            if (run.started) return;
+            if (!view.canStart || session.state.progress.started) return;
             step.cancel();
-            masthead.kill();
-            removeStart();
-            enterRollingDrive(draw);
+            view.hide();
+            actions.start();
         }
     },
+    exit: () => exitSession('title'),
 };

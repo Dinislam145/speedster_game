@@ -1,26 +1,29 @@
 import { game } from './engine.js';
-import { loadNightProps } from './night-props.js';
-import { loadTraffic } from './traffic.js';
-import { loadBuildings } from './buildings.js';
 import assets from './assets.json';
-import { prepareNightArt } from './night-art.js';
-import { makeArt } from './art.js';
-import { prepareInterface } from './interface.js';
+import { prepareLocation } from './gameplay/session.js';
+import { locations, LOCATION_IDS, locationPreviewKey } from './locations/registry.js';
+import { loadTraffic } from './traffic/view/assets.js';
+import { loadPlayer } from './player/view/assets.js';
+import { prepareExhaust } from './player/view/exhaust.js';
+import { prepareInterface } from './ui/assets.js';
 import { addDebugControls } from './debug.js';
 import { Title } from './scenes/Title.js';
 import { Play } from './scenes/Play.js';
 import { Pause } from './scenes/Pause.js';
-await game.assets.load([
-    { kind: 'font', key: 'chinese', family: 'Speedster Chinese', url: 'assets/chinese.woff2' },
-]);
-makeArt();
-prepareNightArt();
+
+await Promise.all(LOCATION_IDS.map(id => locations[id].loadFonts?.()));
+prepareExhaust();
+prepareLocation();
 prepareInterface();
 await Promise.all([
-    loadBuildings(), loadNightProps(), loadTraffic(),
-    game.assets.load(assets, { pack: 'title' }),
-    game.modelFiles.load('kestrel', 'assets/kestrel.glb'),
+    ...LOCATION_IDS.map(id => locations[id].loadAssets()),
+    game.assets.load(LOCATION_IDS.map(id => ({
+        kind: 'image', key: locationPreviewKey(id), url: locations[id].preview,
+    }))),
+    loadTraffic(),
+    game.assets.load(assets, { pack: 'title' }), loadPlayer(),
 ]);
+
 game.scenes.register(Title);
 game.scenes.register(Play);
 game.scenes.register(Pause);

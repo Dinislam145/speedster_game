@@ -1,53 +1,24 @@
 import { game } from '../engine.js';
-import { advance, openRoad, run, startDrive, steer } from '../drive.js';
-import { control, showGraphic } from '../interface.js';
-import { dragReader } from '../input.js';
-
-let rollingRoad: ReturnType<typeof openRoad> | undefined;
-
-export function enterRollingDrive(draw: ReturnType<typeof openRoad>): void {
-    rollingRoad = draw;
-    startDrive();
-    // Keep the title scene's road, vehicle and traffic alive while the race takes over.
-    game.scenes.push('play', { suspend: false });
-}
-
-function showDriveControls(): () => void {
-    showGraphic('telemetry', 139, 79);
-    const distance = game.text('0', 52, 96, {
-        align: 'left',
-        font: 'mono-bold',
-        size: 38,
-        color: '#fff4da',
-        z: 8,
-    });
-    const hint = showGraphic('hint', 360, 1174);
-    control('pause-key', 653, 70, () => game.scenes.push('pause'));
-    return () => {
-        distance.text = String(Math.floor(run.distance));
-        hint.visible = run.hint;
-    };
-}
+import { actions } from '../gameplay/actions.js';
+import { enterSession, exitSession } from '../gameplay/session.js';
+import { showHud } from '../ui/screens/hud.js';
+import { pausePressed } from '../input/keyboard.js';
+import { dragReader } from '../input/drag.js';
 
 export const Play = {
     name: 'play',
     enter(): void {
-        const draw = rollingRoad ?? openRoad(false);
-        rollingRoad = undefined;
+        const session = enterSession('play');
         const drag = dragReader();
-        const updateHud = showDriveControls();
-        game.step('drive', (dt) => {
-            if (game.input.keyPressed('KeyP') || game.input.keyPressed('Escape')) {
-                game.scenes.push('pause');
-                return;
+        const updateHud = showHud(actions.pause);
+        game.step('drive', dt => {
+            if (pausePressed()) return actions.pause();
+            actions.steer(drag());
+            if (session.tick(dt)) {
+                const { progress, player } = session.state;
+                updateHud({ distance: progress.distance, hint: player.hintVisible });
             }
-            const shift = steer(drag());
-            advance(dt);
-            if (draw(dt, shift / dt)) {
-                game.scenes.go('title');
-                return;
-            }
-            updateHud();
         });
     },
+    exit: () => exitSession('play'),
 };

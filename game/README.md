@@ -1,14 +1,21 @@
 # Speedster
 
-Вертикальный прототип гонки на Phaser AE с ядром `core-3d`. Для запуска из корня репозитория выполните `node phaser/cli/bin/phaser-ae.mjs serve`. CLI выведет адрес предпросмотра. Чтобы задать порт, добавьте `--port 4184`.
+Вертикальная 3D-гонка на Phaser AE. Карта выбирается до заезда. Геометрия, трафик и безопасная траектория используют единый профиль дороги. В текущей сборке доступен ночной город.
 
-- [ТЗ на первый прототип](../docs/prototype-spec.md)
-- [Управление, карта кода и проверка](NOTES.md)
+Из корня проекта запустите `npm run -s serve` и откройте адрес из вывода CLI.
+
+- [Как проверить игру и отладочные команды](NOTES.md)
+- [Архитектура и зависимости](../docs/architecture/README.md)
+- [Профиль дороги и настройка полос](../docs/architecture/road.md)
+- [Как подключить новую локацию](../docs/architecture/adding-location.md)
 - [Руководство по 3D-ядру](docs/make-a-3d-game.md)
+- [ТЗ первого прототипа, исторический документ](../docs/prototype-spec.md)
 
-Сборка и проверка из корня проекта:
+Полная проверка из корня проекта
 
 ```sh
-node phaser/bin/bake.mjs build game dist
-node phaser/bin/bake.mjs smoke game --seconds 125
+npm run -s typecheck
+npm run -s test:traffic
+npm run -s build
+npm run -s smoke -- --seconds 125
 ```
