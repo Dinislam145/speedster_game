@@ -19,7 +19,7 @@ export const ROAD_STREETLIGHT = {
         pitch: 58, cone: 46, innerCone: 23, offset: [0, LANTERN_HEIGHT - CURB, 1.9],
     } satisfies PropLight,
 };
-export const FACADE_FILL = 0.42;
+export const FACADE_FILL = 0.82;
 export const MARQUEE_TINT = '#bfc4d1';
 export const NAMEPLATE_TINT = '#858b99';
 export const MARQUEE_LIGHT = { radius: 10, intensity: 23 };

@@ -11,21 +11,31 @@ import { renderModel } from './props.js';
 import { defineWindowSpill } from './reflections.js';
 import { streetFrames, signFrames } from './textures.js';
 
+// Materials outlive the scene. Registering the same name again replaces its ID.
+const facadeMaterials = new Map<number, number>();
+
+function facadeMaterial(sourceId: number): number {
+    const cached = facadeMaterials.get(sourceId);
+    if (cached !== undefined) return cached;
+
+    const original = game.world3d.materialAt(sourceId)!;
+    const material = game.world3d.material({
+        ...original,
+        name: 'night-facade/' + original.name,
+        emissive: original.emissive + FACADE_FILL,
+    });
+    facadeMaterials.set(sourceId, material);
+    return material;
+}
+
 function spawnNightBuilding(key: Building, id: string): Parts {
     const model = game.modelFiles.get(key)!;
     return model.parts.map((part, index) => {
-        const original = game.world3d.materialAt(part.material)!;
-        const material = game.world3d.material({
-            ...original,
-            name: 'night-facade/' + original.name,
-            // Keep dark enamel textured between pools of neon light.
-            emissive: original.emissive + FACADE_FILL,
-        });
         const obj = game.spawn({
             id: model.parts.length === 1 ? id : id + '#' + index,
             tags: ['building'],
             mesh: part.mesh,
-            material,
+            material: facadeMaterial(part.material),
             color: part.color,
             alpha: part.alpha,
         });
