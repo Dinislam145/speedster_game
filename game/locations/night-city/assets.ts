@@ -1,4 +1,5 @@
 import { MODELS } from './data/buildings.js';
+import { NIGHT_SKY } from './data/environment.js';
 import { type Glow, MODEL_GLOW, LANTERNS, GARAGE_PROPS, POST, GROUPS } from './data/props.js';
 import { game } from '../../engine.js';
 
@@ -16,6 +17,7 @@ export async function loadAssets() {
     const models = new Set(Object.values(GROUPS).flat().map(p => p.model));
     for (const key of [LANTERNS, POST.model, ...GARAGE_PROPS]) models.add(key);
     await Promise.all([
+        game.assets.load([NIGHT_SKY]),
         ...MODELS.map(key => game.modelFiles.load(key, 'assets/' + key + '.glb')),
         ...Array.from(models, key => game.modelFiles.load(key, 'assets/world/night_city/' + key + '.glb')),
     ]);

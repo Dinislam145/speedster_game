@@ -6,6 +6,7 @@ import { createDistricts } from './generation/districts.js';
 import { planStreet } from './generation/fragment.js';
 import { prepareNightArt, streetFrames } from './view/textures.js';
 import { applyEnvironment } from './view/environment.js';
+import { previewShootingStar } from './view/shooting-star.js';
 import { renderStreet } from './view/fragment.js';
 import { probe } from './probe.js';
 
@@ -15,6 +16,7 @@ export const nightCity: LocationDefinition = {
     prepareArt: prepareNightArt,
     checkpoints: { shop: 34 },
     probe,
+    previewSkyEffect: previewShootingStar,
     create({ seed }) {
         const districts = createDistricts(seed);
         return {

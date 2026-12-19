@@ -2,7 +2,6 @@ import { TILE_LANES } from '../data/road-style.js';
 import { NEON, WINDOW_COLORS, NAMES, SHOP_TYPES, TUBE_CORES } from '../data/signs.js';
 import { game } from '../../../engine.js';
 import { dividerPositions } from '../../../road/view/markings.js';
-import { NIGHT_HAZE } from '../data/environment.js';
 
 type Brush = Parameters<Parameters<typeof game.paint>[3]>[0];
 const SIGN_WIDTH = 128;
@@ -236,20 +235,6 @@ export function prepareNightArt(): void {
             c.fillStyle = along;
             c.fillRect(0, 0, 96, 192);
             c.restore();
-        },
-        { res: 1 },
-    );
-    game.paint(
-        'night-sky',
-        32,
-        256,
-        (c) => {
-            const sky = c.createLinearGradient(0, 0, 0, 256);
-            sky.addColorStop(0, '#03040a');
-            sky.addColorStop(0.23, '#04050d');
-            sky.addColorStop(0.36, NIGHT_HAZE);
-            c.fillStyle = sky;
-            c.fillRect(0, 0, 32, 256);
         },
         { res: 1 },
     );

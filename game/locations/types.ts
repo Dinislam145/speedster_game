@@ -19,6 +19,7 @@ export interface LocationDefinition {
     readonly visibility: VisibilityConfig;
     readonly checkpoints?: Readonly<Record<string, number>>;
     probe?(): string;
+    previewSkyEffect?(): void;
     loadFonts?(): Promise<void>;
     loadAssets(): Promise<void>;
     prepareArt(profile: RoadProfile): void;

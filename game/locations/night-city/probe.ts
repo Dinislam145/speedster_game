@@ -1,7 +1,8 @@
 import { game } from '../../engine.js';
+import { shootingStarStatus } from './view/shooting-star.js';
 
 export function probe() {
-    const lines: string[] = [];
+    const lines = [shootingStarStatus()];
     for (const key of ['illuminated-bollard', 'curb-light', 'vending-machine', 'minimart-facade']) {
         const model = game.modelFiles.get(key);
         if (!model) continue;

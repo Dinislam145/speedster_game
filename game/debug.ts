@@ -60,8 +60,17 @@ export function addDebugControls(): void {
         run: () => toggleCollisions() ? 'Collisions on' : 'Collisions off',
     });
     game.cheats.add({
+        name: 'meteor',
+        does: 'Launch a shooting star on the next active frame',
+        run: () => {
+            if (!location.previewSkyEffect) return 'No sky effect here';
+            location.previewSkyEffect();
+            return 'Shooting star queued';
+        },
+    });
+    game.cheats.add({
         name: 'probe',
-        does: 'Inspect lighting in the current location',
+        does: 'Inspect sky and lighting in the current location',
         run: () => location.probe?.() ?? 'No lighting diagnostics',
     });
     game.cheats.add({
